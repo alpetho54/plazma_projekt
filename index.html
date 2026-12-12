@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Elektromágneses Tér Szimulátor</title>
+  <link rel="stylesheet" href="style.css" />
+
+  <!-- math.js (képletértelmezéshez) és Plotly.js (később a grafikonokhoz) -->
+  <script src="https://cdn.jsdelivr.net/npm/mathjs@13.2.0/lib/browser/math.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js" defer></script>
+
+  <!-- Three.js ES modulok CDN-ről (GitHub Pages kompatibilis, build nélkül) -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <!-- Bal oldali vezérlőpanel (a 3. lépésben kerülnek bele a teljes űrlapok) -->
+  
+    <!-- Bal oldali vezérlőpanel -->
+    <aside id="sidebar">
+      <header class="sidebar-header">
+        <div class="header-top">
+          <h1>Elektromágneses tér szimulátor</h1>
+        </div>
+        <div class="mode-switch" role="group" aria-label="Mértékegység mód">
+          <button id="btn-mode-normalized" class="mode-btn active" type="button">Normalizált</button>
+          <button id="btn-mode-si" class="mode-btn" type="button">SI</button>
+        </div>
+      </header>
+
+      <div id="controls-container">
+        <!-- Lejátszás és sebesség -->
+        <section class="panel-card">
+          <div class="btn-row">
+            <button id="btn-apply" class="btn primary" type="button">Alkalmaz &amp; Indít</button>
+            <button id="btn-toggle" class="btn" type="button">Szünet</button>
+            <button id="btn-reset" class="btn" type="button">Reset</button>
+          </div>
+          <div id="form-error-box" class="warning-box danger hidden"></div>
+
+          <div class="speed-control">
+            <div class="label-row">
+              <label for="slider-speed">Idősebesség (lassítás / gyorsítás)</label>
+              <strong id="label-speed">1.0×</strong>
+            </div>
+            <input id="slider-speed" type="range" min="-1.3" max="1.0" step="0.02" value="0" />
+            <div class="speed-meta">
+              <span>0.05×</span>
+              <span id="label-timescale-actual">1.00 t₀/s</span>
+              <span>10×</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Példaterek -->
+        <section class="panel-card">
+          <h2>Sablon terek</h2>
+          <div class="form-group">
+            <select id="select-preset"></select>
+            <p id="preset-description" class="hint" style="margin-top:6px; margin-bottom:0;"></p>
+          </div>
+        </section>
+
+        <!-- Részecske -->
+        <section class="panel-card">
+          <h2>Töltött részecske</h2>
+          <div class="form-group">
+            <label for="select-particle">Beépített részecske</label>
+            <select id="select-particle"></select>
+          </div>
+          <div class="grid-2">
+            <div class="form-group">
+              <label for="input-charge-mag">Töltés (q) <span id="unit-charge" class="unit"></span></label>
+              <div class="charge-row">
+                <select id="select-charge-sign" aria-label="Töltés előjele">
+                  <option value="1">+</option>
+                  <option value="-1">−</option>
+                </select>
+                <input id="input-charge-mag" type="text" inputmode="decimal" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="input-mass">Tömeg (m) <span id="unit-mass" class="unit"></span></label>
+              <input id="input-mass" type="text" inputmode="decimal" />
+            </div>
+          </div>
+        </section>
+
+        <!-- Kezdeti feltételek -->
+        <section class="panel-card">
+          <h2>Kezdeti helyzet és sebesség</h2>
+          <div class="form-group">
+            <label>Kezdeti helyzet (x₀, y₀, z₀) <span id="unit-pos" class="unit"></span></label>
+            <div class="grid-3">
+              <input id="input-x0" type="text" inputmode="decimal" placeholder="x₀" />
+              <input id="input-y0" type="text" inputmode="decimal" placeholder="y₀" />
+              <input id="input-z0" type="text" inputmode="decimal" placeholder="z₀" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Kezdeti sebesség (vx₀, vy₀, vz₀) <span id="unit-vel" class="unit"></span></label>
+            <div class="grid-3">
+              <input id="input-vx0" type="text" inputmode="decimal" placeholder="vx₀" />
+              <input id="input-vy0" type="text" inputmode="decimal" placeholder="vy₀" />
+              <input id="input-vz0" type="text" inputmode="decimal" placeholder="vz₀" />
+            </div>
+          </div>
+        </section>
+
+        <!-- Elektromos és mágneses tér képletek -->
+        <section class="panel-card">
+          <h2>Elektromágneses terek</h2>
+          <p class="hint">
+            Változók: <code>x, y, z, t, r, rho, phi</code> (pl. <code>sin(2*t)</code>, <code>1/(r^2+0.1)</code>)
+          </p>
+          <div class="form-group">
+            <label>Elektromos tér (E) <span id="unit-e" class="unit"></span></label>
+            <div class="formula-stack">
+              <div class="formula-row"><span>Ex =</span><input id="input-Ex" type="text" /></div>
+              <div class="formula-row"><span>Ey =</span><input id="input-Ey" type="text" /></div>
+              <div class="formula-row"><span>Ez =</span><input id="input-Ez" type="text" /></div>
+            </div>
+          </div>
+          <div class="form-group" style="margin-top:8px;">
+            <label>Mágneses tér (B) <span id="unit-b" class="unit"></span></label>
+            <div class="formula-stack">
+              <div class="formula-row"><span>Bx =</span><input id="input-Bx" type="text" /></div>
+              <div class="formula-row"><span>By =</span><input id="input-By" type="text" /></div>
+              <div class="formula-row"><span>Bz =</span><input id="input-Bz" type="text" /></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Gravitáció és szimulációs idő -->
+        <section class="panel-card">
+          <h2>Gravitáció és időbeállítások</h2>
+          <div class="gravity-row">
+            <label class="checkbox-label">
+              <input id="check-gravity" type="checkbox" />
+              Gravitáció (−Z irányba)
+            </label>
+            <div class="gravity-input-wrap">
+              <input id="input-gravity" type="text" inputmode="decimal" disabled />
+              <span id="unit-gravity" class="unit"></span>
+            </div>
+          </div>
+
+          <div class="grid-2" style="margin-top:10px;">
+            <div class="form-group">
+              <label for="input-duration">Időtartam <span id="unit-duration" class="unit"></span></label>
+              <input id="input-duration" type="text" inputmode="decimal" />
+            </div>
+            <div class="form-group">
+              <label for="input-dt">Időlépés (dt) <span id="unit-dt" class="unit"></span></label>
+              <input id="input-dt" type="text" inputmode="decimal" />
+            </div>
+          </div>
+        </section>
+
+        <!-- Élő telemetria -->
+        <section class="panel-card">
+          <h2>Pillanatnyi adatok</h2>
+          <dl class="telemetry-grid">
+            <dt>Állapot:</dt>          <dd id="stat-status">–</dd>
+            <dt>Idő (t):</dt>          <dd id="stat-t">0</dd>
+            <dt>Pozíció (x,y,z):</dt>  <dd id="stat-pos">0, 0, 0</dd>
+            <dt>Sebesség |v|:</dt>     <dd id="stat-vel">0</dd>
+            <dt id="stat-beta-row" class="hidden">Sebesség (v/c):</dt>
+            <dd id="stat-beta" class="hidden">0%</dd>
+            <dt>E-tér |E|:</dt>        <dd id="stat-e">0</dd>
+            <dt>B-tér |B|:</dt>        <dd id="stat-b">0</dd>
+          </dl>
+          <div id="warning-box" class="warning-box hidden"></div>
+        </section>
+      </div>
+    </aside>
+    <!-- Jobb oldali 3D vászon -->
+    <!-- Jobb oldali 3D vászon -->
+    <main id="viewport-wrapper">
+      <div id="canvas-container"></div>
+
+      <!-- 3D nézet eszköztár -->
+      <div id="viewport-toolbar">
+        <button id="btn-toggle-vf" class="tool-chip active" type="button" title="Pillanatnyi sebesség (v) és erő (F) vektorok">
+          <span class="dot dot-v"></span><span class="dot dot-f"></span> v / F vektorok
+        </button>
+        <button id="btn-toggle-e-grid" class="tool-chip" type="button" title="3D elektromos térerősség vektormező">
+          <span class="dot dot-e"></span> E-tér rács
+        </button>
+        <button id="btn-toggle-b-grid" class="tool-chip" type="button" title="3D mágneses indukció vektormező">
+          <span class="dot dot-b"></span> B-tér rács
+        </button>
+        <div class="tool-slider" title="3D vektormező-rács sűrűsége">
+          <label for="slider-grid-density">Rács:</label>
+          <input id="slider-grid-density" type="range" min="2" max="11" step="1" value="5" />
+          <span id="label-grid-density">5×5×5</span>
+        </div>
+        <span class="toolbar-sep"></span>
+        <button id="btn-toggle-follow" class="tool-chip" type="button" title="Kamera automatikusan követi a részecskét">
+          Követő kamera
+        </button>
+        <button id="btn-fit-trail" class="tool-chip" type="button" title="A teljes pálya befogása és középre igazítása">
+          Pálya középre
+        </button>
+        <button id="btn-reset-camera" class="tool-chip" type="button" title="Kamera visszaállítása az origóra (R vagy dupla kattintás)">
+          Origó (R)
+        </button>
+        <span class="toolbar-sep"></span>
+        <button id="btn-open-charts" class="tool-chip primary-chip" type="button" title="Interaktív grafikonok megnyitása">
+          Grafikonok
+        </button>
+      </div>
+
+      <!-- Alsó jelmagyarázat -->
+      <div id="hud-overlay">
+        <span><span class="dot dot-v"></span> v sebesség</span>
+        <span><span class="dot dot-f"></span> F erő</span>
+        <span><span class="dot dot-e"></span> E tér</span>
+        <span><span class="dot dot-b"></span> B tér</span>
+        <span class="hud-sep">|</span>
+        <span>Z felfelé (g: −Z) · Dupla kattintás / R: Origó</span>
+      </div>
+    </main>
+  </div>
+
+<!-- Interaktív Grafikonok Modal (5. lépés) -->
+  <div id="charts-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="charts-modal-title">
+    <div class="modal-window">
+      <header class="modal-header">
+        <div class="modal-title-group">
+          <h2 id="charts-modal-title">Grafikonok &amp; Adatelemzés</h2>
+          <div class="tab-bar">
+            <button id="tab-btn-particle" class="tab-btn active" type="button">Részecske pályája &amp; átélt terek</button>
+            <button id="tab-btn-profile" class="tab-btn" type="button">Térerősség-metszet (tér / idő)</button>
+          </div>
+        </div>
+        <button id="btn-close-charts" class="btn-icon" type="button" title="Bezárás (Esc)">✕</button>
+      </header>
+
+      <div class="modal-controls">
+        <!-- 1. FÜL: Részecske idősorok -->
+        <div id="tab-panel-particle" class="chart-control-panel">
+          <div class="chart-row">
+            <div class="chart-inline-field">
+              <label for="chart-particle-x">X-tengely:</label>
+              <select id="chart-particle-x">
+                <option value="t" selected>Idő (t)</option>
+                <option value="x">Pozíció x</option>
+                <option value="y">Pozíció y</option>
+                <option value="z">Pozíció z</option>
+                <option value="v">Sebesség |v|</option>
+              </select>
+            </div>
+            <div class="chart-actions">
+              <button id="btn-refresh-particle-chart" class="btn primary" type="button">Frissítés</button>
+              <button id="btn-export-csv" class="btn" type="button">CSV letöltés</button>
+            </div>
+          </div>
+
+          <div id="chart-particle-y-group" class="series-groups">
+            <div class="series-group">
+              <span class="series-group-title">Pozíció:</span>
+              <label class="chip-check"><input type="checkbox" name="particle-y" value="x" checked /> x</label>
+              <label class="chip-check"><input type="checkbox" name="particle-y" value="y" checked /> y</label>
+              <label class="chip-check"><input type="checkbox" name="particle-y" value="z" checked /> z</label>
+              <label class="chip-check"><input type="checkbox" name="particle-y" value="r" /> r</label>
+            </div>
+            <div class="series-group">
+              <span class="series-group-title">Sebesség:</span>
+              <label class="chip-check"><input type="checkbox" name="particle-y" value="vx" /> vx</label>
+              <label class="chip-check"><input type="checkbox" name="particle-y" value="vy" /> vy</label>
+              <label class="chip-check"><input type="checkbox" name="particle-y" value="vz" /> vz</label>
+              <label class="chip-check"><input type="checkbox" name="particle-y" value="v" /> |v|</label>
+            </div>
+            <div class="series-group">
+              <span class="series-group-title">Átélt E-tér:</span>
+              <label class="chip-check"><input type="checkbox" name="particle-y" value="Ex" /> Ex</label>
+              <label class="chip-check"><input type="checkbox" name="particle-y" value="Ey" /> Ey</label>
+              <label class="chip-check"><input type="checkbox" name="particle-y" value="Ez" /> Ez</label>
+              <label class="chip-check"><input type="checkbox" name="particle-y" value="E" /> |E|</label>
+            </div>
+            <div class="series-group">
+              <span class="series-group-title">Átélt B-tér:</span>
+              <label class="chip-check"><input type="checkbox" name="particle-y" value="Bx" /> Bx</label>
+              <label class="chip-check"><input type="checkbox" name="particle-y" value="By" /> By</label>
+              <label class="chip-check"><input type="checkbox" name="particle-y" value="Bz" /> Bz</label>
+              <label class="chip-check"><input type="checkbox" name="particle-y" value="B" /> |B|</label>
+            </div>
+            <div class="series-group">
+              <span class="series-group-title">Erő &amp; Energia:</span>
+              <label class="chip-check"><input type="checkbox" name="particle-y" value="Fx" /> Fx</label>
+              <label class="chip-check"><input type="checkbox" name="particle-y" value="Fy" /> Fy</label>
+              <label class="chip-check"><input type="checkbox" name="particle-y" value="Fz" /> Fz</label>
+              <label class="chip-check"><input type="checkbox" name="particle-y" value="F" /> |F|</label>
+              <label class="chip-check"><input type="checkbox" name="particle-y" value="Ekin" /> E_kin</label>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. FÜL: Térerősség-metszet -->
+        <div id="tab-panel-profile" class="chart-control-panel hidden">
+          <div class="chart-row">
+            <div class="chart-inline-field">
+              <label for="profile-field-type">Mező:</label>
+              <select id="profile-field-type">
+                <option value="E">Elektromos tér (E)</option>
+                <option value="B" selected>Mágneses tér (B)</option>
+              </select>
+            </div>
+
+            <div id="profile-comp-group" class="series-group">
+              <span class="series-group-title">Komponensek:</span>
+              <label class="chip-check"><input type="checkbox" name="profile-comp" value="x" /> X</label>
+              <label class="chip-check"><input type="checkbox" name="profile-comp" value="y" /> Y</label>
+              <label class="chip-check"><input type="checkbox" name="profile-comp" value="z" checked /> Z</label>
+              <label class="chip-check"><input type="checkbox" name="profile-comp" value="mag" checked /> |·|</label>
+            </div>
+
+            <div class="chart-inline-field">
+              <label for="profile-sweep-axis">Változó tengely:</label>
+              <select id="profile-sweep-axis">
+                <option value="x" selected>x koordináta</option>
+                <option value="y">y koordináta</option>
+                <option value="z">z koordináta</option>
+                <option value="t">Idő (t)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="chart-row" style="margin-top:8px;">
+            <div class="profile-num-grid">
+              <label>Min <input id="profile-min" type="text" value="-6" /></label>
+              <label>Max <input id="profile-max" type="text" value="6" /></label>
+              <label>Pontszám <input id="profile-samples" type="text" value="300" /></label>
+              <label>Fix x <input id="profile-fixed-x" type="text" value="0" /></label>
+              <label>Fix y <input id="profile-fixed-y" type="text" value="0" /></label>
+              <label>Fix z <input id="profile-fixed-z" type="text" value="0" /></label>
+              <label>Fix t <input id="profile-fixed-t" type="text" value="0" /></label>
+            </div>
+            <div class="chart-actions">
+              <button id="btn-profile-from-particle" class="btn" type="button" title="Fix koordináták beállítása a részecske jelenlegi helyére">Részecske helye</button>
+              <button id="btn-render-profile" class="btn primary" type="button">Kirajzolás</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="chart-error-box" class="warning-box hidden"></div>
+      </div>
+
+      <div id="plotly-container"></div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
