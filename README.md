@@ -3,7 +3,7 @@ Plazmafizika projekt, Nuszer Péter, Pethő Alfonz
 
 Interaktív, böngészőben futó 3D-s fizikai szimulátor töltött részecskék elektromos ($\vec{E}$), mágneses ($\vec{B}$) és gravitációs térben végzett mozgásának vizsgálatához. Telepítés és fordítás (build lépés) nélkül, közvetlenül megnyitható GitHub Pages-en keresztül.
 
-**Élő demó:** `https://alpetho54.github.io/<Plazma_projekt>/`
+**Élő demó:** `https://alpetho54.github.io/Plazma_projekt/`
 
 ## Főbb funkciók
 
